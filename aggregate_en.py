@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-English finance news aggregator — WSJ, MarketWatch and Barron's.
-All sources are RSS: no scraping, no browser, nothing that can be blocked.
+English finance news aggregator — WSJ and Barron's.
+All sources are RSS: no scraping, no browser, nothing to block.
 Writes en-feed.xml and en.html. Times shown in US Eastern.
 """
 
@@ -17,7 +17,6 @@ from feedgen.feed import FeedGenerator
 DISPLAY_TZ = ZoneInfo("America/New_York")
 TZ_LABEL = "ET"
 
-# Feed hosts kept short so no source line can get truncated.
 DJ = "https://feeds.content.dowjones.io/public/rss/"
 BING = "https://www.bing.com/news/search?"
 GNEWS = "https://news.google.com/rss/search?"
@@ -28,12 +27,6 @@ WSJ_FEEDS = {
     "Real Estate": DJ + "latestnewsrealestate",
 }
 
-MW_FEEDS = {
-    "Top Stories": DJ + "mw_topstories",
-}
-
-# Barron's blocks datacenter IPs and publishes no RSS, so we reach it through
-# news-search feeds. These fetch from Bing/Google, never from barrons.com.
 BARRONS_FEEDS = {
     "Bing": BING + "q=site%3Abarrons.com&format=rss",
     "Google": GNEWS + "q=site:barrons.com+when:2d&hl=en-US&ceid=US:en",
@@ -50,7 +43,6 @@ def clean(t):
 
 
 def fetch_feeds(feeds, source):
-    """Pull a set of RSS feeds. Returns list of item dicts."""
     items, seen = [], set()
     for section, url in feeds.items():
         print(f"[{source}/{section}] fetching {url}", file=sys.stderr)
@@ -80,8 +72,6 @@ def fetch_feeds(feeds, source):
             print(f"[{source}/{section}] error: {ex}", file=sys.stderr)
     print(f"[{source}] total {len(items)} items", file=sys.stderr)
     return items
-
-
 def fetch_news_search(feeds, source):
     """Pull a publisher's articles via Bing/Google news-search RSS."""
     items = []
@@ -97,6 +87,12 @@ def fetch_news_search(feeds, source):
                 title = title.strip()
                 link = (e.get("link") or "").split("#")[0]
                 if len(title) < 15 or not link:
+                    continue
+                src_name = ""
+                if e.get("source"):
+                    src_name = str(e.source.get("title", ""))
+                if ("barrons.com" not in link
+                        and "barron" not in src_name.lower()):
                     continue
                 key = re.sub(r"[^a-z0-9]+", "", title.lower())[:60]
                 if link in seen_links or (key and key in seen_titles):
@@ -141,7 +137,6 @@ def assign_ranks(items):
 def main():
     all_items = []
     all_items.extend(fetch_feeds(WSJ_FEEDS, "WSJ"))
-    all_items.extend(fetch_feeds(MW_FEEDS, "MarketWatch"))
     all_items.extend(fetch_news_search(BARRONS_FEEDS, "Barron's"))
 
     seen, seen_titles, deduped = set(), set(), []
@@ -162,7 +157,7 @@ def main():
     fg = FeedGenerator()
     fg.title("English Finance Aggregator")
     fg.link(href="https://joniu1.github.io/Ifin-News/en/feed.xml", rel="self")
-    fg.description("WSJ, MarketWatch and Barron's")
+    fg.description("WSJ and Barron's")
     fg.language("en")
     fg.lastBuildDate(now)
     for it in reversed(deduped):
@@ -182,17 +177,11 @@ def main():
 
     from collections import Counter
     c = Counter(it["source"] for it in deduped)
-    for s in ["WSJ", "MarketWatch", "Barron's"]:
+    for s in ["WSJ", "Barron's"]:
         print(f"  {s}: {c.get(s, 0)}")
 
 
-SITE_COLORS = {
-    "WSJ": "#0080c6",
-    "MarketWatch": "#00805f",
-    "Barron's": "#00625b",
-}
-
-
+SITE_COLORS = {"WSJ": "#0080c6", "Barron's": "#00625b"}
 def write_html(items, now):
     today = now.astimezone(DISPLAY_TZ).date()
     rows = []
@@ -223,7 +212,7 @@ def write_html(items, now):
     body = "\n".join(rows)
     btns = ['<button class="fbtn active" data-f="all" '
             'onclick="flt(this)">All</button>']
-    for name in ["WSJ", "MarketWatch", "Barron's"]:
+    for name in ["WSJ", "Barron's"]:
         color = SITE_COLORS[name]
         btns.append(
             f'<button class="fbtn" data-f="{html.escape(name)}" '
@@ -279,7 +268,7 @@ def write_html(items, now):
         white-space:nowrap; font-variant-numeric:tabular-nums; }}
 </style></head><body>
 <h1>English Finance Aggregator</h1>
-<div class="sub">WSJ · MarketWatch · Barron's — {len(items)} headlines ·
+<div class="sub">WSJ · Barron's — {len(items)} headlines ·
 updated {stamp} ({TZ_LABEL}) · <a href="feed.xml">RSS</a> ·
 <a href="../">‹ עברית</a></div>
 <div class="stickybar">
