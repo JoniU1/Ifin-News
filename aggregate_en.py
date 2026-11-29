@@ -161,4 +161,160 @@ def main():
     now = dt.datetime.now(dt.timezone.utc)
     fg = FeedGenerator()
     fg.title("English Finance Aggregator")
-    fg
+    fg.link(href="https://joniu1.github.io/Ifin-News/en/feed.xml", rel="self")
+    fg.description("WSJ, MarketWatch and Barron's")
+    fg.language("en")
+    fg.lastBuildDate(now)
+    for it in reversed(deduped):
+        fe = fg.add_entry()
+        sec = it.get("section")
+        label = it["source"] + (f"/{sec}" if sec else "")
+        fe.title(f"[{label}] {it['title']}")
+        fe.link(href=it["link"])
+        fe.guid(it["link"], permalink=True)
+        fe.description(it["title"])
+        fe.pubDate(it["sort_dt"])
+    fg.rss_file("en-feed.xml", pretty=True)
+    print("Wrote en-feed.xml")
+
+    write_html(deduped, now)
+    print("Wrote en.html")
+
+    from collections import Counter
+    c = Counter(it["source"] for it in deduped)
+    for s in ["WSJ", "MarketWatch", "Barron's"]:
+        print(f"  {s}: {c.get(s, 0)}")
+
+
+SITE_COLORS = {
+    "WSJ": "#0080c6",
+    "MarketWatch": "#00805f",
+    "Barron's": "#00625b",
+}
+
+
+def write_html(items, now):
+    today = now.astimezone(DISPLAY_TZ).date()
+    rows = []
+    for it in items:
+        color = SITE_COLORS.get(it["source"], "#666")
+        if it.get("ts"):
+            ts = it["ts"].astimezone(DISPLAY_TZ)
+            if ts.date() == today:
+                t = ts.strftime("%H:%M")
+            elif it.get("precise", True):
+                t = ts.strftime("%d/%m %H:%M")
+            else:
+                t = ts.strftime("%d/%m")
+        else:
+            t = "—"
+        sec = it.get("section")
+        label = it["source"] + (f" · {sec}" if sec else "")
+        title = html.escape(it["title"])
+        rows.append(
+            f'<a class="item" data-src="{html.escape(it["source"])}" '
+            f'data-title="{title.lower()}" '
+            f'href="{html.escape(it["link"])}" '
+            f'target="_blank" rel="noopener">'
+            f'<span class="tag" style="background:{color}">'
+            f'{html.escape(label)}</span>'
+            f'<span class="ttl">{title}</span>'
+            f'<span class="tm">{t}</span></a>')
+    body = "\n".join(rows)
+    btns = ['<button class="fbtn active" data-f="all" '
+            'onclick="flt(this)">All</button>']
+    for name in ["WSJ", "MarketWatch", "Barron's"]:
+        color = SITE_COLORS[name]
+        btns.append(
+            f'<button class="fbtn" data-f="{html.escape(name)}" '
+            f'onclick="flt(this)" style="--c:{color}">'
+            f'{html.escape(name)}</button>')
+    buttons = "\n".join(btns)
+    stamp = now.astimezone(DISPLAY_TZ).strftime('%d/%m %H:%M')
+
+    doc = f"""<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>English Finance Aggregator</title>
+<style>
+  :root {{ color-scheme: light dark; }}
+  * {{ box-sizing: border-box; }}
+  body {{ font-family: -apple-system,"Segoe UI",Arial,sans-serif;
+         max-width:780px; margin:0 auto; padding:1rem;
+         background:#fafafa; color:#111; }}
+  @media (prefers-color-scheme: dark) {{
+    body {{ background:#16181c; color:#eee; }}
+    .item {{ border-color:#2a2d33 !important; }}
+    .item:hover {{ background:#1e2127 !important; }}
+    .fbtn {{ background:#23262d; color:#ddd;
+            border-color:#333 !important; }}
+    .stickybar {{ background:#16181c !important;
+                 border-bottom-color:#2a2d33 !important; }}
+    #q {{ background:#23262d !important; color:#eee !important;
+         border-color:#333 !important; }} }}
+  h1 {{ font-size:1.3rem; margin:.3rem 0; }}
+  .sub {{ color:#888; font-size:.8rem; margin-bottom:.7rem; }}
+  .stickybar {{ position:sticky; top:0; z-index:20;
+               background:#fafafa; padding:.5rem 0 .4rem;
+               border-bottom:1px solid #e5e5e5; }}
+  #q {{ width:100%; padding:.6rem .8rem; margin-bottom:.5rem;
+       border:1px solid #ccc; border-radius:8px; font-size:.95rem;
+       background:#fff; color:#111; }}
+  .filters {{ display:flex; flex-wrap:wrap; gap:.4rem; }}
+  .fbtn {{ cursor:pointer; border:1px solid #ccc; border-radius:999px;
+          padding:.35rem .8rem; font-size:.8rem; font-weight:600;
+          background:#fff; color:#333; }}
+  .fbtn.active {{ background:var(--c,#333); color:#fff;
+                 border-color:var(--c,#333); }}
+  .item {{ display:flex; align-items:center; gap:.6rem;
+          text-decoration:none; color:inherit; padding:.7rem .5rem;
+          border-bottom:1px solid #e5e5e5; }}
+  .item:hover {{ background:#f0f0f0; }}
+  .item.hide {{ display:none; }}
+  .tag {{ flex:0 0 auto; color:#fff; font-size:.66rem; font-weight:600;
+         padding:.12rem .45rem; border-radius:4px; min-width:96px;
+         text-align:center; }}
+  .ttl {{ flex:1 1 auto; font-size:.95rem; line-height:1.35; }}
+  .tm {{ flex:0 0 auto; color:#999; font-size:.72rem;
+        white-space:nowrap; font-variant-numeric:tabular-nums; }}
+</style></head><body>
+<h1>English Finance Aggregator</h1>
+<div class="sub">WSJ · MarketWatch · Barron's — {len(items)} headlines ·
+updated {stamp} ({TZ_LABEL}) · <a href="feed.xml">RSS</a> ·
+<a href="../">‹ עברית</a></div>
+<div class="stickybar">
+<input id="q" type="search" placeholder="Search headlines…"
+       oninput="applyFilters()" />
+<div class="filters">
+{buttons}
+</div>
+</div>
+{body}
+<script>
+var curSrc = 'all';
+function flt(btn) {{
+  curSrc = btn.getAttribute('data-f');
+  document.querySelectorAll('.fbtn').forEach(function(b){{
+    b.classList.remove('active'); }});
+  btn.classList.add('active');
+  applyFilters();
+}}
+function applyFilters() {{
+  var q = (document.getElementById('q').value || '').trim().toLowerCase();
+  document.querySelectorAll('.item').forEach(function(it){{
+    var okSrc = (curSrc === 'all' ||
+                 it.getAttribute('data-src') === curSrc);
+    var okQ = (q === '' ||
+               (it.getAttribute('data-title') || '').indexOf(q) !== -1);
+    if (okSrc && okQ) it.classList.remove('hide');
+    else it.classList.add('hide');
+  }});
+}}
+</script>
+</body></html>"""
+    with open("en.html", "w", encoding="utf-8") as f:
+        f.write(doc)
+
+
+if __name__ == "__main__":
+    main()
