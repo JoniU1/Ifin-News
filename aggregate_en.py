@@ -149,6 +149,67 @@ def fetch_gnews():
     return items
 
 
+def barrons_via_proxy(page, url, pat, min_title, seen):
+    """
+    Fallback when Barron's serves our datacenter IP a blank page.
+    Fetches through the r.jina.ai reader proxy (different IP, returns Markdown)
+    and pulls [title](link) pairs plus any "X MIN/HOUR/DAY AGO" on the same line.
+    """
+    now_utc = dt.datetime.now(dt.timezone.utc)
+    proxy_url = "https://r.jina.ai/" + url
+    print(f"[Barron's]   proxy: {proxy_url}", file=sys.stderr)
+    try:
+        page.goto(proxy_url, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(3500)
+        text = page.eval_on_selector("body", "el => el.innerText")
+    except Exception as e:
+        print(f"[Barron's]   proxy error: {e}", file=sys.stderr)
+        return []
+
+    if not text or len(text) < 400:
+        print("[Barron's]   proxy returned little content", file=sys.stderr)
+        return []
+
+    found = []
+    dated = 0
+    for m in re.finditer(r"\[([^\]]{10,250})\]\((https?://[^)\s]+)\)", text):
+        title = clean(m.group(1))
+        link = m.group(2).split("#")[0].split("?")[0]
+        if not pat.search(link):
+            continue
+        if len(title) < min_title or link in seen:
+            continue
+        seen.add(link)
+
+        # relative time on the same markdown line, e.g. "15 MIN AGO"
+        ls = text.rfind("\n", 0, m.start()) + 1
+        le = text.find("\n", m.end())
+        line = text[ls: le if le != -1 else len(text)].lower()
+        ts, precise = None, True
+        rm = re.search(
+            r"(\d+)\s*(second|sec|minute|min|hour|hr|day)s?\s*ago", line)
+        if rm:
+            qty, unit = int(rm.group(1)), rm.group(2)
+            if unit in ("second", "sec"):
+                delta = dt.timedelta(seconds=qty)
+            elif unit in ("minute", "min"):
+                delta = dt.timedelta(minutes=qty)
+            elif unit in ("hour", "hr"):
+                delta = dt.timedelta(hours=qty)
+            else:
+                delta = dt.timedelta(days=qty)
+                precise = False
+            ts = now_utc - delta
+            dated += 1
+
+        found.append({"title": title, "link": link, "source": "Barron's",
+                      "section": "", "ts": ts, "precise": precise, "order": 0})
+
+    print(f"[Barron's]   proxy +{len(found)} new ({dated} with time)",
+          file=sys.stderr)
+    return found
+
+
 def scrape_barrons_page(page, url, pat, min_title, seen):
     """Scrape one Barron's section page. Returns list of new items."""
     print(f"[Barron's] loading {url}", file=sys.stderr)
@@ -189,6 +250,10 @@ def scrape_barrons_page(page, url, pat, min_title, seen):
                 return {allLinks: els.length, barrons: all.length, articles: arts.length};
             }""")
         print(f"[Barron's]   links: {stats}", file=sys.stderr)
+        # Blank page => our IP is blocked. Retry this URL via the proxy.
+        if stats and stats.get("allLinks", 0) == 0:
+            print("[Barron's]   blank page — trying proxy", file=sys.stderr)
+            return barrons_via_proxy(page, url, pat, min_title, seen)
     except Exception:
         pass
     try:
