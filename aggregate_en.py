@@ -29,8 +29,7 @@ WSJ_FEEDS = {
 
 BARRONS_FEEDS = {
     "Bing": BING + "q=site%3Abarrons.com&format=rss",
-    "Google": GNEWS + "q=site:barrons.com+when:2d&hl=en-US&ceid=US:en",
-}
+    }
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/122.0 Safari/537.36")
