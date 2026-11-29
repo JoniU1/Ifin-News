@@ -27,9 +27,14 @@ WSJ_FEEDS = {
     "Real Estate": DJ + "latestnewsrealestate",
 }
 
+SORT = "&qft=sortbydate%3d%221%22&format=rss"
+
 BARRONS_FEEDS = {
-    "Bing": BING + "q=site%3Abarrons.com&format=rss",
-    }
+    "Latest": BING + "q=site%3Abarrons.com" + SORT,
+    "Markets": BING + "q=site%3Abarrons.com+markets" + SORT,
+    "Stocks": BING + "q=site%3Abarrons.com+stocks" + SORT,
+    "Earnings": BING + "q=site%3Abarrons.com+earnings" + SORT,
+}
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/122.0 Safari/537.36")
