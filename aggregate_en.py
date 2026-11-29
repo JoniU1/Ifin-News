@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
 English finance news aggregator — WSJ and Barron's.
-All sources are RSS: no scraping, no browser, nothing to block.
 Writes en-feed.xml and en.html. Times shown in US Eastern.
 """
 
@@ -10,6 +9,8 @@ import sys
 import html
 import datetime as dt
 from zoneinfo import ZoneInfo
+import urllib.request
+import xml.etree.ElementTree as ET
 
 import feedparser
 from feedgen.feed import FeedGenerator
@@ -19,7 +20,7 @@ TZ_LABEL = "ET"
 
 DJ = "https://feeds.content.dowjones.io/public/rss/"
 BING = "https://www.bing.com/news/search?"
-GNEWS = "https://news.google.com/rss/search?"
+SORT = "&qft=sortbydate%3d%221%22&format=rss"
 
 WSJ_FEEDS = {
     "Markets": DJ + "RSSMarketsMain",
@@ -27,13 +28,15 @@ WSJ_FEEDS = {
     "Real Estate": DJ + "latestnewsrealestate",
 }
 
-SORT = "&qft=sortbydate%3d%221%22&format=rss"
+BARRONS_SITEMAPS = [
+    "https://www.barrons.com/news-sitemap.xml",
+    "https://www.barrons.com/sitemap/news.xml",
+    "https://www.barrons.com/sitemap-news.xml",
+    "https://www.barrons.com/google-news-sitemap.xml",
+]
 
 BARRONS_FEEDS = {
     "Latest": BING + "q=site%3Abarrons.com" + SORT,
-    "Markets": BING + "q=site%3Abarrons.com+markets" + SORT,
-    "Stocks": BING + "q=site%3Abarrons.com+stocks" + SORT,
-    "Earnings": BING + "q=site%3Abarrons.com+earnings" + SORT,
 }
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -76,8 +79,48 @@ def fetch_feeds(feeds, source):
             print(f"[{source}/{section}] error: {ex}", file=sys.stderr)
     print(f"[{source}] total {len(items)} items", file=sys.stderr)
     return items
+def fetch_sitemap(urls, source):
+    """Read a news sitemap: titles, links and exact publish times."""
+    NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9",
+          "n": "http://www.google.com/schemas/sitemap-news/0.9"}
+    items = []
+    for url in urls:
+        print(f"[{source}/sitemap] trying {url}", file=sys.stderr)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            raw = urllib.request.urlopen(req, timeout=30).read()
+            root = ET.fromstring(raw)
+        except Exception as ex:
+            print(f"[{source}/sitemap] failed: {ex}", file=sys.stderr)
+            continue
+        for u in root.findall("s:url", NS):
+            loc = u.findtext("s:loc", default="", namespaces=NS)
+            title = clean(u.findtext(".//n:title", default="",
+                                     namespaces=NS))
+            pub = u.findtext(".//n:publication_date", default="",
+                             namespaces=NS)
+            if not loc or len(title) < 15:
+                continue
+            ts = None
+            if pub:
+                try:
+                    ts = dt.datetime.fromisoformat(
+                        pub.replace("Z", "+00:00")
+                    ).astimezone(dt.timezone.utc)
+                except Exception:
+                    ts = None
+            items.append({"title": title, "link": loc, "source": source,
+                          "section": "", "ts": ts, "precise": True,
+                          "order": len(items)})
+        print(f"[{source}/sitemap] got {len(items)} articles",
+              file=sys.stderr)
+        if items:
+            break
+    return items
+
+
 def fetch_news_search(feeds, source):
-    """Pull a publisher's articles via Bing/Google news-search RSS."""
+    """Pull a publisher's articles via Bing news-search RSS."""
     items = []
     seen_links, seen_titles = set(), set()
     for engine, url in feeds.items():
@@ -121,8 +164,6 @@ def fetch_news_search(feeds, source):
             print(f"[{source}/{engine}] error: {ex}", file=sys.stderr)
     print(f"[{source}] total {len(items)} items", file=sys.stderr)
     return items
-
-
 def assign_ranks(items):
     now = dt.datetime.now(dt.timezone.utc)
     counts = {}
@@ -141,6 +182,7 @@ def assign_ranks(items):
 def main():
     all_items = []
     all_items.extend(fetch_feeds(WSJ_FEEDS, "WSJ"))
+    all_items.extend(fetch_sitemap(BARRONS_SITEMAPS, "Barron's"))
     all_items.extend(fetch_news_search(BARRONS_FEEDS, "Barron's"))
 
     seen, seen_titles, deduped = set(), set(), []
@@ -186,6 +228,8 @@ def main():
 
 
 SITE_COLORS = {"WSJ": "#0080c6", "Barron's": "#00625b"}
+
+
 def write_html(items, now):
     today = now.astimezone(DISPLAY_TZ).date()
     rows = []
@@ -224,7 +268,6 @@ def write_html(items, now):
             f'{html.escape(name)}</button>')
     buttons = "\n".join(btns)
     stamp = now.astimezone(DISPLAY_TZ).strftime('%d/%m %H:%M')
-
     doc = f"""<!doctype html><html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
